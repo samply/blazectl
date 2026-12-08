@@ -56,8 +56,18 @@ jobs:
     - name: Fuzz Test
       run: go test -fuzz=FuzzCalculateFileChunks -fuzztime=10s ./util
 
+    # Vulnerabilities are reported in the Security tab and don't fail the build.
+    # In SARIF format, govulncheck exits with 0 also if it finds vulnerabilities.
     - name: Vulnerability Check
-      run: make vuln
+      run: go tool govulncheck -format sarif ./... > govulncheck.sarif
+
+    # Pull requests from forks have no permission to upload results.
+    - name: Upload Vulnerability Check Results to GitHub Security Tab
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      with:
+        sarif_file: govulncheck.sarif
+        category: govulncheck
 
     - name: Build
       run: make build
