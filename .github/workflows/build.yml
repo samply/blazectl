@@ -402,9 +402,11 @@ jobs:
     - name: Create Synthea Test Data Dir
       run: mkdir test-data-synthea-100
 
-    # HAPI is too slow to load all 1000 patients
+    # HAPI is too slow to load all 1000 patients. The archive contains an entry
+    # for its directory, which would select all patients, so only files are
+    # selected.
     - name: Unpack the First 100 Patients of the Synthea Test Data
-      run: tar -tf synthea-1000.tar | LC_ALL=C sort | head -100 | tar -C test-data-synthea-100 -xf synthea-1000.tar -T /dev/stdin
+      run: tar -tf synthea-1000.tar | grep -v '/$' | LC_ALL=C sort | head -100 | tar -C test-data-synthea-100 -xf synthea-1000.tar -T /dev/stdin
 
     - name: Wait for HAPI
       run: .github/scripts/wait-for-url.sh http://localhost:8080/fhir/metadata
