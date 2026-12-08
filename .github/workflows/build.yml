@@ -56,8 +56,18 @@ jobs:
     - name: Fuzz Test
       run: go test -fuzz=FuzzCalculateFileChunks -fuzztime=10s ./util
 
+    # Vulnerabilities are reported in the Security tab and don't fail the build.
+    # In SARIF format, govulncheck exits with 0 also if it finds vulnerabilities.
     - name: Vulnerability Check
-      run: make vuln
+      run: go tool govulncheck -format sarif ./... > govulncheck.sarif
+
+    # Pull requests from forks have no permission to upload results.
+    - name: Upload Vulnerability Check Results to GitHub Security Tab
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      with:
+        sarif_file: govulncheck.sarif
+        category: govulncheck
 
     - name: Build
       run: make build
@@ -402,9 +412,11 @@ jobs:
     - name: Create Synthea Test Data Dir
       run: mkdir test-data-synthea-100
 
-    # HAPI is too slow to load all 1000 patients
+    # HAPI is too slow to load all 1000 patients. The archive contains an entry
+    # for its directory, which would select all patients, so only files are
+    # selected.
     - name: Unpack the First 100 Patients of the Synthea Test Data
-      run: tar -tf synthea-1000.tar | LC_ALL=C sort | head -100 | tar -C test-data-synthea-100 -xf synthea-1000.tar -T /dev/stdin
+      run: tar -tf synthea-1000.tar | grep -v '/$' | LC_ALL=C sort | head -100 | tar -C test-data-synthea-100 -xf synthea-1000.tar -T /dev/stdin
 
     - name: Wait for HAPI
       run: .github/scripts/wait-for-url.sh http://localhost:8080/fhir/metadata
