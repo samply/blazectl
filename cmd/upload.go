@@ -25,8 +25,6 @@ import (
 	"github.com/samply/blazectl/util"
 	fm "github.com/samply/golang-fhir-models/fhir-models/fhir"
 	"github.com/spf13/cobra"
-	"github.com/vbauerster/mpb/v8"
-	"github.com/vbauerster/mpb/v8/decor"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -621,59 +619,6 @@ func (fp *fileProgress) completeIfDone(filename string, state *fileState) {
 	}
 }
 
-type progress interface {
-	increment(duration time.Duration)
-	wait()
-}
-
-type realProgress struct {
-	progress *mpb.Progress
-	bar      *mpb.Bar
-}
-
-func (rP realProgress) increment(duration time.Duration) {
-	rP.bar.EwmaIncrement(duration)
-}
-
-func (rP realProgress) wait() {
-	rP.progress.Wait()
-}
-
-type noopProgress struct {
-}
-
-func (nP noopProgress) increment(_ time.Duration) {
-	// nothing to do here
-}
-
-func (nP noopProgress) wait() {
-	// nothing to do here
-}
-
-func createRealProgress(numFiles int, out io.Writer) progress {
-	p := mpb.New(mpb.WithOutput(out))
-	return realProgress{progress: p,
-		bar: p.AddBar(int64(numFiles),
-			mpb.BarRemoveOnComplete(),
-			mpb.PrependDecorators(
-				decor.Name("upload", decor.WC{W: 7, C: decor.DindentRight}),
-				decor.OnComplete(decor.EwmaETA(decor.ET_STYLE_GO, 60, decor.WC{W: 4}), "done"),
-			),
-			mpb.AppendDecorators(decor.Percentage()),
-		),
-	}
-}
-
-// createProgress creates a progress bar rendered to out, unless disabled by
-// --no-progress or --silent.
-func createProgress(numFiles int, out io.Writer) progress {
-	if noProgress || silent {
-		return noopProgress{}
-	} else {
-		return createRealProgress(numFiles, out)
-	}
-}
-
 var concurrency int
 
 // uploadCmd represents the upload command
@@ -732,7 +677,7 @@ Example:
 		fmt.Fprintf(meta, "Uploading %d files (%d JSON files and %d NDJSON files) ...\n",
 			numFiles, len(files.singleBundleFiles), len(files.multiBundleFiles))
 
-		progress := createProgress(numFiles, meta)
+		progress := createProgress("upload", "files", numFiles, meta)
 
 		// Aggregate results in one single goroutine
 		uploadResultCh := make(chan bundleUploadResult)
@@ -747,10 +692,10 @@ Example:
 
 		consumerWg.Wait()
 		close(uploadResultCh)
-		progress.wait()
 		client.CloseIdleConnections()
 
 		aggResults := <-aggregatedUploadResultsCh
+		progress.wait()
 
 		if aggResults.totalProcessedBundles == 0 {
 			fmt.Fprintln(meta, "Found no bundles to upload.")

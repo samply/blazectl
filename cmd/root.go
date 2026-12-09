@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/samply/blazectl/fhir"
 	"github.com/samply/blazectl/util"
@@ -35,6 +36,8 @@ var basicAuthUser string
 var basicAuthPassword string
 var bearerToken string
 var noProgress bool
+var progressOutput = progressAuto
+var progressInterval = positiveDuration(15 * time.Second)
 var silent bool
 var showError bool
 
@@ -150,7 +153,9 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&basicAuthUser, "user", "", "user information for basic authentication")
 	rootCmd.PersistentFlags().StringVar(&basicAuthPassword, "password", "", "password information for basic authentication")
 	rootCmd.PersistentFlags().StringVar(&bearerToken, "token", "", "bearer token for authentication")
-	rootCmd.PersistentFlags().BoolVarP(&noProgress, "no-progress", "", false, "don't show progress bar")
+	rootCmd.PersistentFlags().BoolVarP(&noProgress, "no-progress", "", false, "don't show progress (same as --progress=none)")
+	rootCmd.PersistentFlags().Var(&progressOutput, "progress", "progress output: auto, bar, log or none (auto shows a bar on a terminal, else log lines)")
+	rootCmd.PersistentFlags().Var(&progressInterval, "progress-interval", "interval of the progress log lines (only if the progress output is log)")
 	rootCmd.PersistentFlags().BoolVarP(&silent, "silent", "s", false, "don't show meta output like progress, stats and error messages")
 	rootCmd.PersistentFlags().BoolVarP(&showError, "show-error", "S", false, "show error messages even with --silent")
 

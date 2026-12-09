@@ -55,8 +55,10 @@ Flags:
       --certificate-authority string   path to a cert file for the certificate authority
   -h, --help                           help for blazectl
   -k, --insecure                       allow insecure server connections when using SSL
-      --no-progress                    don't show progress bar
+      --no-progress                    don't show progress (same as --progress=none)
       --password string                password information for basic authentication
+      --progress mode                  progress output: auto, bar, log or none (auto shows a bar on a terminal, else log lines) (default auto)
+      --progress-interval duration     interval of the progress log lines (only if the progress output is log) (default 15s)
   -S, --show-error                     show error messages even with --silent
   -s, --silent                         don't show meta output like progress, stats and error messages
       --token string                   bearer token for authentication
@@ -86,7 +88,7 @@ Assuming the URL of your FHIR server is `http://localhost:8080/fhir`, in order t
 blazectl upload --server http://localhost:8080/fhir my/bundles
 ```
 
-You will see a progress bar with an estimated ETA during upload. After the upload, a statistic inspired by [vegeta][6] will be printed to STDERR:
+During the upload, you will see the progress with an estimated ETA. In a terminal, blazectl shows a progress bar, else log lines (see [Progress Output](#progress-output)). After the upload, a statistic inspired by [vegeta][6] will be printed to STDERR:
 
 ```
 Starting Upload to http://localhost:8080/fhir ...
@@ -110,6 +112,24 @@ The statistics have the following meaning:
 * Bytes In – total and mean number of bytes returned by the server
 * Bytes Out – total and mean number of bytes send by blazectl
 * Status Codes – a list of status code frequencies. Will show non-200 status codes if they happen.
+
+#### Progress Output
+
+The `--progress` flag selects the progress output:
+
+* `auto` (default): a progress bar if STDERR is a terminal, else log lines.
+* `bar`: always a progress bar.
+* `log`: always log lines.
+* `none`: no progress output. `--no-progress` has the same effect.
+
+Log lines are made for non-interactive shells, like Kubernetes jobs, CI pipelines or redirected output. They contain no terminal control characters. blazectl writes one log line each 15 seconds and one log line at the end. The `--progress-interval` flag sets a different interval:
+
+```
+upload: 120/875 files (13.7 %), elapsed 12m3s, ETA 1h15m49s
+upload: 875/875 files (100.0 %), elapsed 1h12m3s
+```
+
+The ETA uses the mean time per uploaded file. If the files have very different sizes, the ETA is not accurate.
 
 ### Download
 

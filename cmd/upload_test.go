@@ -16,7 +16,6 @@ package cmd
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -241,13 +240,35 @@ func TestUploadMetaOutput(t *testing.T) {
 			`{"resourceType":"Bundle","type":"transaction"}` + "\n"
 		assert.NoError(t, os.WriteFile(filepath.Join(dir, "bundles.ndjson"), []byte(bundles), 0644))
 
-		stdout, stderr, err := executeCommandSplit("upload", "--server", server.URL, dir)
+		stdout, stderr, err := executeCommandSplit("upload", "--server", server.URL, "--progress=bar", dir)
 
 		assert.NoError(t, err)
 		assert.Empty(t, stdout)
 		assert.Contains(t, stderr, "Uploading 1 files (0 JSON files and 1 NDJSON files) ...")
+		assert.NotContains(t, stderr, "upload: 1/1 files")
 		assert.Contains(t, stderr, "Uploads          [total, concurrency]     2, 2")
 	})
+
+	t.Run("prints progress log lines to stderr before the stats", func(t *testing.T) {
+		server := newUploadTestServer(t)
+
+		stdout, stderr, err := executeCommandSplit("upload", "--server", server.URL, "--progress=log", newBundleDir(t))
+
+		assert.NoError(t, err)
+		assert.Empty(t, stdout)
+		assert.Regexp(t, `(?s)upload: 1/1 files \(100\.0 %\), elapsed \d+s\n.*Uploads  `, stderr)
+	})
+
+	for _, args := range [][]string{{"--progress=foo"}, {"--progress-interval=0s"}} {
+		t.Run("fails with "+args[0], func(t *testing.T) {
+			server := newUploadTestServer(t)
+
+			_, stderr, err := executeCommandSplit("upload", append([]string{"--server", server.URL, newBundleDir(t)}, args...)...)
+
+			assert.Error(t, err)
+			assert.Contains(t, stderr, "invalid argument")
+		})
+	}
 
 	t.Run("fails with non-OK responses printed to stderr", func(t *testing.T) {
 		server := newErrorTestServer(t)
@@ -284,25 +305,6 @@ func TestUploadMetaOutput(t *testing.T) {
 		assert.NotContains(t, stderr, "Uploads")
 		assert.NotContains(t, stderr, "Starting Upload")
 	})
-}
-
-func TestCreateProgress(t *testing.T) {
-	t.Run("creates a progress bar by default", func(t *testing.T) {
-		progress := createProgress(1, io.Discard)
-		progress.increment(time.Millisecond)
-		progress.wait()
-
-		assert.IsType(t, realProgress{}, progress)
-	})
-
-	for _, flag := range []string{"no-progress", "silent"} {
-		t.Run("creates no progress bar with --"+flag, func(t *testing.T) {
-			defer resetFlags(rootCmd, flag)
-			assert.NoError(t, rootCmd.PersistentFlags().Set(flag, "true"))
-
-			assert.IsType(t, noopProgress{}, createProgress(1, io.Discard))
-		})
-	}
 }
 
 type recordingProgress struct {

@@ -40,7 +40,7 @@ func executeCommandSplit(name string, args ...string) (string, string, error) {
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
-		resetFlags(rootCmd, "silent", "show-error", "no-progress")
+		resetFlags(rootCmd, "silent", "show-error", "no-progress", "progress", "progress-interval")
 		if cmd, _, err := rootCmd.Find([]string{name}); err == nil {
 			cmd.SilenceUsage = false
 		}
