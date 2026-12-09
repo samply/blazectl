@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samply/blazectl/fhir"
 	"github.com/samply/blazectl/util"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
@@ -150,6 +151,42 @@ func TestExitCode(t *testing.T) {
 
 		assert.Equal(t, 3, exitCode(fmt.Errorf("wrapped: %w", err)))
 	})
+}
+
+func TestClientAuth(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		flags []string
+		env   map[string]string
+		auth  fhir.Auth
+	}{
+		{"is nil without flags and env vars", nil, nil, nil},
+		{"uses basic auth flags", []string{"--user", "flag-user", "--password", "flag-password"}, nil,
+			fhir.BasicAuth{User: "flag-user", Password: "flag-password"}},
+		{"uses basic auth env vars", nil, map[string]string{"BLAZECTL_USER": "env-user", "BLAZECTL_PASSWORD": "env-password"},
+			fhir.BasicAuth{User: "env-user", Password: "env-password"}},
+		{"uses user flag together with password env var", []string{"--user", "flag-user"}, map[string]string{"BLAZECTL_PASSWORD": "env-password"},
+			fhir.BasicAuth{User: "flag-user", Password: "env-password"}},
+		{"prefers basic auth flags over env vars", []string{"--user", "flag-user", "--password", "flag-password"},
+			map[string]string{"BLAZECTL_USER": "env-user", "BLAZECTL_PASSWORD": "env-password"},
+			fhir.BasicAuth{User: "flag-user", Password: "flag-password"}},
+		{"is nil with user env var but without password", nil, map[string]string{"BLAZECTL_USER": "env-user"}, nil},
+		{"uses token flag", []string{"--token", "flag-token"}, nil, fhir.TokenAuth{Token: "flag-token"}},
+		{"uses token env var", nil, map[string]string{"BLAZECTL_TOKEN": "env-token"}, fhir.TokenAuth{Token: "env-token"}},
+		{"prefers token flag over env var", []string{"--token", "flag-token"}, map[string]string{"BLAZECTL_TOKEN": "env-token"},
+			fhir.TokenAuth{Token: "flag-token"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, name := range []string{"BLAZECTL_USER", "BLAZECTL_PASSWORD", "BLAZECTL_TOKEN"} {
+				t.Setenv(name, test.env[name])
+			}
+			resetFlags(rootCmd, "user", "password", "token")
+			t.Cleanup(func() { resetFlags(rootCmd, "user", "password", "token") })
+			assert.NoError(t, rootCmd.PersistentFlags().Parse(test.flags))
+
+			assert.Equal(t, test.auth, clientAuth())
+		})
+	}
 }
 
 func TestCreateClient(t *testing.T) {
