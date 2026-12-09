@@ -80,11 +80,23 @@ func fetchCapabilityStatement(client *fhir.Client) (fm.CapabilityStatement, erro
 	return fhir.ReadCapabilityStatement(resp.Body)
 }
 
+// flagOrEnv returns the flag value, or the value of the environment variable
+// with name envName, if the flag value is empty.
+func flagOrEnv(flagValue string, envName string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return os.Getenv(envName)
+}
+
 func clientAuth() fhir.Auth {
-	if basicAuthUser != "" && basicAuthPassword != "" {
-		return fhir.BasicAuth{User: basicAuthUser, Password: basicAuthPassword}
-	} else if bearerToken != "" {
-		return fhir.TokenAuth{Token: bearerToken}
+	user := flagOrEnv(basicAuthUser, "BLAZECTL_USER")
+	password := flagOrEnv(basicAuthPassword, "BLAZECTL_PASSWORD")
+	token := flagOrEnv(bearerToken, "BLAZECTL_TOKEN")
+	if user != "" && password != "" {
+		return fhir.BasicAuth{User: user, Password: password}
+	} else if token != "" {
+		return fhir.TokenAuth{Token: token}
 	} else {
 		return nil
 	}
@@ -150,9 +162,9 @@ func Execute() {
 func init() {
 	rootCmd.PersistentFlags().BoolVarP(&disableTlsSecurity, "insecure", "k", false, "allow insecure server connections when using SSL")
 	rootCmd.PersistentFlags().StringVar(&caCert, "certificate-authority", "", "path to a cert file for the certificate authority")
-	rootCmd.PersistentFlags().StringVar(&basicAuthUser, "user", "", "user information for basic authentication")
-	rootCmd.PersistentFlags().StringVar(&basicAuthPassword, "password", "", "password information for basic authentication")
-	rootCmd.PersistentFlags().StringVar(&bearerToken, "token", "", "bearer token for authentication")
+	rootCmd.PersistentFlags().StringVar(&basicAuthUser, "user", "", "user information for basic authentication (env: BLAZECTL_USER)")
+	rootCmd.PersistentFlags().StringVar(&basicAuthPassword, "password", "", "password information for basic authentication (env: BLAZECTL_PASSWORD)")
+	rootCmd.PersistentFlags().StringVar(&bearerToken, "token", "", "bearer token for authentication (env: BLAZECTL_TOKEN)")
 	rootCmd.PersistentFlags().BoolVarP(&noProgress, "no-progress", "", false, "don't show progress (same as --progress=none)")
 	rootCmd.PersistentFlags().Var(&progressOutput, "progress", "progress output: auto, bar, log or none (auto shows a bar on a terminal, else log lines)")
 	rootCmd.PersistentFlags().Var(&progressInterval, "progress-interval", "interval of the progress log lines (only if the progress output is log)")

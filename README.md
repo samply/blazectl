@@ -56,16 +56,32 @@ Flags:
   -h, --help                           help for blazectl
   -k, --insecure                       allow insecure server connections when using SSL
       --no-progress                    don't show progress (same as --progress=none)
-      --password string                password information for basic authentication
+      --password string                password information for basic authentication (env: BLAZECTL_PASSWORD)
       --progress mode                  progress output: auto, bar, log or none (auto shows a bar on a terminal, else log lines) (default auto)
       --progress-interval duration     interval of the progress log lines (only if the progress output is log) (default 15s)
   -S, --show-error                     show error messages even with --silent
   -s, --silent                         don't show meta output like progress, stats and error messages
-      --token string                   bearer token for authentication
-      --user string                    user information for basic authentication
+      --token string                   bearer token for authentication (env: BLAZECTL_TOKEN)
+      --user string                    user information for basic authentication (env: BLAZECTL_USER)
   -v, --version                        version for blazectl
 
 Use "blazectl [command] --help" for more information about a command.
+```
+
+### Environment Variables
+
+Other users on the same host can see command line arguments, for example with `ps`. Thus you can give the credentials in environment variables instead of flags:
+
+* `BLAZECTL_USER` for `--user`
+* `BLAZECTL_PASSWORD` for `--password`
+* `BLAZECTL_TOKEN` for `--token`
+
+If a flag is set, it has priority over its environment variable.
+
+```sh
+export BLAZECTL_USER="myuser"
+export BLAZECTL_PASSWORD="myS3cr3T"
+blazectl upload --server http://localhost:8080/fhir my/bundles
 ```
 
 ### Output and Silent Mode
