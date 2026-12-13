@@ -58,8 +58,11 @@ jobs:
 
     # Vulnerabilities are reported in the Security tab and don't fail the build.
     # In SARIF format, govulncheck exits with 0 also if it finds vulnerabilities.
+    # govulncheck emits some call stacks twice, but SARIF requires them to be unique.
     - name: Vulnerability Check
-      run: go tool govulncheck -format sarif ./... > govulncheck.sarif
+      run: |
+        go tool govulncheck -format sarif ./... > govulncheck-raw.sarif
+        jq '(.runs[].results[] | select(has("stacks")) | .stacks) |= unique' govulncheck-raw.sarif > govulncheck.sarif
 
     # Pull requests from forks have no permission to upload results.
     - name: Upload Vulnerability Check Results to GitHub Security Tab
