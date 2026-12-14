@@ -1155,3 +1155,7 @@ func TestEvaluateMeasureWithRetry(t *testing.T) {
 		assert.Equal(t, "Retry evaluating the measure...\n", out.String())
 	})
 }
+
+func TestEvaluateMeasureHelpLinksToDocumentation(t *testing.T) {
+	assert.Contains(t, evaluateMeasureCmd.Long, "See: https://blaze-server.org/cql-queries/blazectl.html")
+}

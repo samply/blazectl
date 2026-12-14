@@ -70,6 +70,19 @@ func validateMeasureSource(args []string, measureUrl string, measureId string) e
 	}
 }
 
+// validateMeasureFile ensures that the measure file exists and isn't a
+// directory.
+func validateMeasureFile(path string) error {
+	if info, err := os.Stat(path); os.IsNotExist(err) {
+		return fmt.Errorf("measure file `%s` doesn't exist", path)
+	} else if err != nil {
+		return err
+	} else if info.IsDir() {
+		return fmt.Errorf("`%s` is a directory", path)
+	}
+	return nil
+}
+
 // supportedParameterTypes lists the FHIR primitive types accepted for a CQL
 // parameter, in the order they are documented to the user.
 const supportedParameterTypes = "string, code, date, dateTime, boolean, integer, decimal"
@@ -542,51 +555,74 @@ func evaluateMeasureWithRetry(client *fhir.Client, ref measureRef, out io.Writer
 	return nil, lastErr
 }
 
-// createMeasureResources reads the measure file, creates the Library and
-// Measure resources with random canonical URLs on the server and returns a
-// reference to the created Measure.
-func createMeasureResources(client *fhir.Client, measureFile string) (measureRef, error) {
+// randomUrlIfEmpty returns url or, if it's empty, a random canonical URL.
+func randomUrlIfEmpty(url string) (string, error) {
+	if url != "" {
+		return url, nil
+	}
+	return RandomUrl()
+}
+
+// buildMeasureBundle reads the measure file and returns a transaction bundle
+// that creates the Library and Measure resources. Empty canonical URLs are
+// replaced by random ones.
+func buildMeasureBundle(measureFile string, measureUrl string, libraryUrl string) (fm.Bundle, error) {
 	m, err := readMeasureFile(measureFile)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
-	measureUrl, err := RandomUrl()
+	measureUrl, err = randomUrlIfEmpty(measureUrl)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
-	libraryUrl, err := RandomUrl()
+	libraryUrl, err = randomUrlIfEmpty(libraryUrl)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
 	measure, err := CreateMeasureResource(*m, measureUrl, libraryUrl)
 	if err != nil {
-		return measureRef{}, fmt.Errorf("error while reading the measure file: %v", err)
+		return fm.Bundle{}, fmt.Errorf("error while reading the measure file: %v", err)
 	}
 
 	library, err := CreateLibraryResource(*m, libraryUrl)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
 	measureBytes, err := json.Marshal(measure)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
 	libraryBytes, err := json.Marshal(library)
 	if err != nil {
-		return measureRef{}, err
+		return fm.Bundle{}, err
 	}
 
-	bundle := fm.Bundle{
+	return fm.Bundle{
 		Type: fm.BundleTypeTransaction,
 		Entry: []fm.BundleEntry{
 			createBundleEntry("Library", libraryBytes),
 			createBundleEntry("Measure", measureBytes),
 		},
+	}, nil
+}
+
+// createMeasureResources reads the measure file, creates the Library and
+// Measure resources with random canonical URLs on the server and returns a
+// reference to the created Measure.
+func createMeasureResources(client *fhir.Client, measureFile string) (measureRef, error) {
+	measureUrl, err := RandomUrl()
+	if err != nil {
+		return measureRef{}, err
+	}
+
+	bundle, err := buildMeasureBundle(measureFile, measureUrl, "")
+	if err != nil {
+		return measureRef{}, err
 	}
 
 	bundleBytes, err := json.Marshal(bundle)
@@ -641,7 +677,7 @@ Examples:
   blazectl evaluate-measure --server "http://localhost:8080/fhir" \
     --measure-id DACG22F3LKPU7ZZ5
 
-See: https://github.com/samply/blaze/blob/main/docs/cql-queries/blazectl.md`,
+See: https://blaze-server.org/cql-queries/blazectl.html`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		if err := validateMeasureSource(args, existingMeasureUrl, existingMeasureId); err != nil {
 			return err
@@ -649,13 +685,7 @@ See: https://github.com/samply/blaze/blob/main/docs/cql-queries/blazectl.md`,
 		if len(args) == 0 {
 			return nil
 		}
-		if info, err := os.Stat(args[0]); os.IsNotExist(err) {
-			return fmt.Errorf("measure file `%s` doesn't exist", args[0])
-		} else if info.IsDir() {
-			return fmt.Errorf("`%s` is a directory", args[0])
-		} else {
-			return nil
-		}
+		return validateMeasureFile(args[0])
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		overrides, err := parseParameterOverrides(rawMeasureParameters)
