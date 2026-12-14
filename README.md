@@ -40,6 +40,7 @@ Usage:
   blazectl [command]
 
 Available Commands:
+  build-measure    Builds the FHIR resources of a Measure
   compact          Compact a Database Column Family
   completion       Generate the autocompletion script for the specified shell
   count-resources  Counts all resources by type
@@ -281,6 +282,22 @@ The measure file argument and the `--measure-url` and `--measure-id` flags are m
 
 More comprehensive documentation can be found in the [Blaze CQL Queries Documentation][9].
 
+### Build Measure
+
+Given a measure in YAML form, builds a transaction bundle with the Library and Measure resources and writes it to STDOUT, without contacting a server. The bundle is the same one `evaluate-measure` creates on the server, so it can be used to inspect the generated resources or to upload them to any FHIR server.
+
+```sh
+blazectl build-measure query.yml > bundle.json
+```
+
+The canonical URLs of the Measure and Library are random `urn:uuid:` values by default. Use the `--measure-url` and `--library-url` flags to set fixed ones, so that the Measure can be evaluated by its canonical URL after the bundle was uploaded:
+
+```sh
+blazectl build-measure --measure-url "https://example.com/fhir/Measure/example" query.yml > bundle.json
+blazectl evaluate-measure --server "http://localhost:8080/fhir" \
+  --measure-url "https://example.com/fhir/Measure/example"
+```
+
 ### Render Report
 
 Renders a FHIR MeasureReport resource as simple, standalone HTML file. The idea is to combine two `blazectl` calls, first the `evaluate-measure` call and second the `render-report` call. 
@@ -369,7 +386,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 [6]: <https://github.com/tsenart/vegeta>
 [7]: <https://en.wikipedia.org/wiki/Gzip>
 [8]: <https://en.wikipedia.org/wiki/Bzip2>
-[9]: <https://github.com/samply/blaze/blob/main/docs/cql-queries/blazectl.md>
+[9]: <https://blaze-server.org/cql-queries/blazectl.html>
 [10]: <https://github.com/cli/cli>
 [11]: <https://docs.github.com/en/actions/concepts/security/artifact-attestations>
 [12]: <https://apps.rancher.io/sbom-viewer>
