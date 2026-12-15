@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.8.0
+
+### Enhancements
+
+* Show Upload Progress as Log Lines in Non-Interactive Shells ([#279](https://github.com/samply/blazectl/issues/279))
+* Read Credentials from Environment Variables ([#285](https://github.com/samply/blazectl/issues/285))
+* Add build-measure Command ([#286](https://github.com/samply/blazectl/issues/286))
+
+The full changelog can be found [here](https://github.com/samply/blazectl/milestone/15?closed=1).
+
 ## v1.7.0
 
 ### Enhancements
