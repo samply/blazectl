@@ -234,12 +234,18 @@ Procedure                :  418310
 
 ### Evaluate Measure
 
-Given a measure in YAML form, creates the required FHIR resources, evaluates that measure and returns the measure report.
+Given a measure in YAML form, evaluates that measure and returns the measure report.
 
 You can run:
 
 ```sh
 blazectl evaluate-measure --server "http://localhost:8080/fhir" query.yml
+```
+
+On Blaze v1.15.0-alpha.2 or later, the Measure is sent inline in the `measure` input parameter, with its Library as a contained resource, so that no resources are created on the server. On other servers and older Blaze versions, the Library and Measure resources are created first and the Measure is evaluated by its canonical URL. The `--force-create` flag creates the resources on Blaze as well:
+
+```sh
+blazectl evaluate-measure --server "http://localhost:8080/fhir" --force-create query.yml
 ```
 
 If the CQL library declares parameters, you can pass values for them with the repeatable `--parameter` (`-p`) flag in the form `name=value`:
@@ -262,7 +268,7 @@ blazectl evaluate-measure --server "http://localhost:8080/fhir" \
   --parameter Codes:code=38341003 --parameter Codes:code=73211009 query.yml
 ```
 
-When at least one parameter is given, the operation is invoked via `POST` with a FHIR `Parameters` body, because the `parameters` input of `$evaluate-measure` cannot be transmitted as a GET query parameter.
+When at least one parameter is given or the Measure is sent inline, the operation is invoked via `POST` with a FHIR `Parameters` body, because neither the `parameters` input nor an inline `measure` of `$evaluate-measure` can be transmitted as a GET query parameter.
 
 Instead of a measure file, an existing Measure on the server can be evaluated. In that case no resources are created. The Measure is referenced either by its canonical URL with the `--measure-url` flag:
 
@@ -284,7 +290,7 @@ More comprehensive documentation can be found in the [Blaze CQL Queries Document
 
 ### Build Measure
 
-Given a measure in YAML form, builds a transaction bundle with the Library and Measure resources and writes it to STDOUT, without contacting a server. The bundle is the same one `evaluate-measure` creates on the server, so it can be used to inspect the generated resources or to upload them to any FHIR server.
+Given a measure in YAML form, builds a transaction bundle with the Library and Measure resources and writes it to STDOUT, without contacting a server. The bundle is the same one `evaluate-measure` creates on servers without inline Measure support or with `--force-create`, so it can be used to inspect the generated resources or to upload them to any FHIR server.
 
 ```sh
 blazectl build-measure query.yml > bundle.json

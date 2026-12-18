@@ -206,11 +206,27 @@ func isBlazeServer(capabilityStatement fm.CapabilityStatement) bool {
 // valid software version that is older than the given version. Missing or
 // invalid versions return false because they allow no conclusion.
 func isBlazeVersionOlderThan(capabilityStatement fm.CapabilityStatement, version string) bool {
+	serverVersion, ok := softwareSemver(capabilityStatement)
+	return ok && semver.Compare(serverVersion, "v"+version) < 0
+}
+
+// isBlazeVersionAtLeast returns true if the capability statement contains a
+// valid software version that is the given version or newer. Missing or
+// invalid versions return false because they allow no conclusion.
+func isBlazeVersionAtLeast(capabilityStatement fm.CapabilityStatement, version string) bool {
+	serverVersion, ok := softwareSemver(capabilityStatement)
+	return ok && semver.Compare(serverVersion, "v"+version) >= 0
+}
+
+// softwareSemver returns the software version of the capability statement in
+// the "v"-prefixed form of the semver package and whether it is present and
+// valid.
+func softwareSemver(capabilityStatement fm.CapabilityStatement) (string, bool) {
 	if capabilityStatement.Software == nil || capabilityStatement.Software.Version == nil {
-		return false
+		return "", false
 	}
 	serverVersion := "v" + *capabilityStatement.Software.Version
-	return semver.IsValid(serverVersion) && semver.Compare(serverVersion, "v"+version) < 0
+	return serverVersion, semver.IsValid(serverVersion)
 }
 
 // createDiskPerfParameters creates the input Parameters resource of the

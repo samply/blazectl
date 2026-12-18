@@ -180,9 +180,28 @@ jobs:
         draft: true
         files: blazectl-*
 
-  integration-test:
+  # Runs the integration tests against the current Blaze version, which
+  # supports inline Measures in $evaluate-measure, and against Blaze 1.14.0,
+  # which doesn't, so that both ways of evaluating a measure file are tested.
+  integration-test-blaze:
+    name: integration-test-blaze (${{ matrix.blaze }})
     needs: build
     runs-on: ubuntu-26.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - blaze: current
+          compose-file: .github/integration-test/docker-compose.yml
+          inline-measures: true
+        - blaze: 1.14.0
+          compose-file: .github/integration-test/docker-compose.yml:.github/integration-test/blaze-1.14.0.yml
+          inline-measures: false
+
+    env:
+      COMPOSE_FILE: ${{ matrix.compose-file }}
+      INLINE_MEASURES: ${{ matrix.inline-measures }}
 
     steps:
     - name: Checkout
@@ -197,7 +216,7 @@ jobs:
       run: chmod +x blazectl
 
     - name: Run Blaze
-      run: docker compose -f .github/integration-test/docker-compose.yml up -d
+      run: docker compose up -d
 
     - name: Download Synthea Test Data
       uses: ./.github/actions/cloudflare-download
@@ -215,7 +234,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
-      run: docker compose -f .github/integration-test/docker-compose.yml logs
+      run: docker compose logs
 
     - name: Load Data
       run: ./blazectl --no-progress --server http://localhost:8080/fhir upload test-data-synthea-1000
@@ -331,6 +350,19 @@ jobs:
 
     - name: Docker Stats
       run: docker stats --no-stream
+
+  # Summarizes the results of the integration-test-blaze matrix in one check,
+  # which is required by the ruleset of the main branch.
+  integration-test:
+    needs: integration-test-blaze
+    if: always()
+    runs-on: ubuntu-26.04
+
+    steps:
+    - name: Check Results of All Blaze Versions
+      env:
+        RESULT: ${{ needs.integration-test-blaze.result }}
+      run: test "$RESULT" = success
 
   integration-test-gzip:
     needs: build

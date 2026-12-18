@@ -16,9 +16,10 @@ var buildMeasureCmd = &cobra.Command{
 	Long: `Given a measure in YAML form, builds a transaction bundle with the Library
 and Measure resources and writes it to stdout. No server is contacted.
 
-The bundle is the same that evaluate-measure creates on the server. It can be
-uploaded to any FHIR server, after which the Measure can be evaluated by its
-canonical URL with evaluate-measure --measure-url.
+The bundle is the same that evaluate-measure creates on servers without inline
+Measure support or with --force-create. It can be uploaded to any FHIR server,
+after which the Measure can be evaluated by its canonical URL with
+evaluate-measure --measure-url.
 
 The canonical URLs of the Measure and Library are random urn:uuid: values,
 unless given with --measure-url and --library-url.

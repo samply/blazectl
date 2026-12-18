@@ -102,6 +102,42 @@ check_population_count() {
   fi
 }
 
+# Checks that the number of stored Measures with the canonical URL of the
+# Measure referenced by the given MeasureReport matches the expected number.
+check_stored_measures() {
+  local desc="$1"
+  local report="$2"
+  local expected_number="$3"
+  local measure_url number
+  measure_url=$(echo "$report" | jq -r '.measure')
+  number=$(curl -s -H 'Accept: application/fhir+json' "$BASE/Measure?url=$measure_url&_summary=count" | jq '.total')
+  test "number of stored Measures of the $desc" "$number" "$expected_number"
+}
+
+# Evaluates the given measure file with the given additional blazectl
+# evaluate-measure arguments, once by default and once with --force-create,
+# checking the initial population count and the number of stored Measures
+# each time. By default, the Measure is only stored if the server doesn't
+# support inline Measures, as the environment variable INLINE_MEASURES states.
+# Sets REPORT to the MeasureReport of the default evaluation and
+# FORCE_CREATE_REPORT to the one of the evaluation with --force-create.
+evaluate_measure_file() {
+  local measure_file="$1"
+  local expected_count="$2"
+  shift 2
+  local desc="measure file $measure_file${*:+ $*}"
+  local expected_stored_measures=1
+  if [ "${INLINE_MEASURES:?}" = "true" ]; then
+    expected_stored_measures=0
+  fi
+  REPORT=$(evaluate_measure "$@" "$measure_file")
+  check_population_count "$desc" "$REPORT" "$expected_count"
+  check_stored_measures "$desc" "$REPORT" "$expected_stored_measures"
+  FORCE_CREATE_REPORT=$(evaluate_measure --force-create "$@" "$measure_file")
+  check_population_count "$desc with --force-create" "$FORCE_CREATE_REPORT" "$expected_count"
+  check_stored_measures "$desc with --force-create" "$FORCE_CREATE_REPORT" 1
+}
+
 # Finds the resource ID of the Measure with the given canonical URL.
 measure_id() {
   curl -s -H 'Accept: application/fhir+json' "$BASE/Measure?url=$1" | jq -r '.entry[0].resource.id'

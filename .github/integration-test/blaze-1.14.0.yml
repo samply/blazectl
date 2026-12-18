@@ -1,0 +1,8 @@
+# Overrides the Blaze image of docker-compose.yml with Blaze 1.14.0, the last
+# version without support for inline Measures in $evaluate-measure, so that the
+# evaluate-measure fallback of creating the resources stays tested. The file
+# name intentionally doesn't match the docker-compose manager of Renovate,
+# because this version must not be updated.
+services:
+  blaze:
+    image: "samply/blaze:1.14.0@sha256:fdfc93c77458b26dbfbc2cdc2cef60e285ae3870253c6aa62b783999f15c7200"

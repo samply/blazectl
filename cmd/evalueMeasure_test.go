@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/samply/blazectl/data"
 	"github.com/samply/blazectl/fhir"
 	fm "github.com/samply/golang-fhir-models/fhir-models/fhir"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCreateMeasureResource(t *testing.T) {
@@ -559,6 +561,18 @@ func TestEvaluateMeasureParameters(t *testing.T) {
 		assert.Equal(t, "2200", *params.Parameter[1].ValueDate)
 	})
 
+	t.Run("an inline measure is given as resource of the measure parameter", func(t *testing.T) {
+		inline := json.RawMessage(`{"resourceType":"Measure"}`)
+		params, err := evaluateMeasureParameters(measureRef{inline: inline}, nil)
+		assert.Nil(t, err)
+		assert.Equal(t, 3, len(params.Parameter))
+		assert.Equal(t, "measure", params.Parameter[0].Name)
+		assert.Nil(t, params.Parameter[0].ValueString)
+		assert.JSONEq(t, string(inline), string(params.Parameter[0].Resource))
+		assert.Equal(t, "periodStart", params.Parameter[1].Name)
+		assert.Equal(t, "periodEnd", params.Parameter[2].Name)
+	})
+
 	t.Run("with CQL parameters as a nested Parameters resource", func(t *testing.T) {
 		params, err := evaluateMeasureParameters(measureRef{url: "measure-url"},
 			[]fm.ParametersParameter{{Name: "Foo", ValueString: new("bar")}})
@@ -581,6 +595,72 @@ func TestMeasureRefDescription(t *testing.T) {
 
 	t.Run("by ID", func(t *testing.T) {
 		assert.Equal(t, "ID some-id", measureRef{id: "some-id"}.description())
+	})
+
+	t.Run("inline", func(t *testing.T) {
+		assert.Equal(t, "inline Measure", measureRef{inline: json.RawMessage(`{}`)}.description())
+	})
+}
+
+// inlineMeasureResources decodes an inline Measure built by buildInlineMeasure
+// into the Measure itself and its contained resources.
+func inlineMeasureResources(t *testing.T, inline json.RawMessage) (fm.Measure, []json.RawMessage) {
+	t.Helper()
+	var raw struct {
+		ResourceType string            `json:"resourceType"`
+		Contained    []json.RawMessage `json:"contained"`
+	}
+	require.NoError(t, json.Unmarshal(inline, &raw))
+	assert.Equal(t, "Measure", raw.ResourceType)
+	measure, err := fm.UnmarshalMeasure(inline)
+	require.NoError(t, err)
+	return measure, raw.Contained
+}
+
+func TestBuildInlineMeasure(t *testing.T) {
+	t.Run("contains the Library referenced by its ID", func(t *testing.T) {
+		inline, err := buildInlineMeasure(writeMeasureFile(t))
+		require.NoError(t, err)
+
+		measure, contained := inlineMeasureResources(t, inline)
+		assert.True(t, strings.HasPrefix(*measure.Url, "urn:uuid:"))
+		assert.Equal(t, []string{"#library"}, measure.Library)
+		assert.Equal(t, "InInitialPopulation", *measure.Group[0].Population[0].Criteria.Expression)
+
+		require.Len(t, contained, 1)
+		var libraryType struct {
+			ResourceType string `json:"resourceType"`
+		}
+		require.NoError(t, json.Unmarshal(contained[0], &libraryType))
+		assert.Equal(t, "Library", libraryType.ResourceType)
+		library, err := fm.UnmarshalLibrary(contained[0])
+		require.NoError(t, err)
+		assert.Equal(t, "library", *library.Id)
+		assert.Equal(t, allCqlBase64, *library.Content[0].Data)
+	})
+
+	t.Run("missing measure file", func(t *testing.T) {
+		_, err := buildInlineMeasure("missing.yml")
+		assert.Error(t, err)
+	})
+}
+
+func TestSupportsInlineMeasures(t *testing.T) {
+	t.Run("Blaze with the minimum version", func(t *testing.T) {
+		assert.True(t, supportsInlineMeasures(capabilityStatementWithVersion("1.15.0-alpha.2")))
+	})
+
+	t.Run("Blaze with an older version", func(t *testing.T) {
+		assert.False(t, supportsInlineMeasures(capabilityStatementWithVersion("1.15.0-alpha.1")))
+	})
+
+	t.Run("other software with a newer version", func(t *testing.T) {
+		version := "8.0.0"
+		capabilityStatement := fm.CapabilityStatement{
+			Software: &fm.CapabilityStatementSoftware{Name: "HAPI FHIR Server", Version: &version},
+		}
+
+		assert.False(t, supportsInlineMeasures(capabilityStatement))
 	})
 }
 
@@ -827,6 +907,35 @@ func TestEvaluateMeasure(t *testing.T) {
 		assert.Equal(t, "Error while evaluating the measure with ID some-id:\n\nnon FHIR response", err.Error())
 	})
 
+	t.Run("an inline measure is posted to the type-level operation", func(t *testing.T) {
+		var capturedMethod string
+		var capturedPath string
+		var capturedBody []byte
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			capturedMethod = r.Method
+			capturedPath = r.URL.Path
+			capturedBody, _ = io.ReadAll(r.Body)
+			w.Header().Set(fhir.HeaderContentType, fhir.MediaTypeFhirJson)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		baseURL, _ := url.ParseRequestURI(server.URL)
+		client := fhir.NewClient(*baseURL, nil)
+
+		inline := json.RawMessage(`{"resourceType":"Measure"}`)
+		_, err := evaluateMeasure(client, measureRef{inline: inline}, io.Discard)
+		assert.Nil(t, err)
+		assert.Equal(t, "POST", capturedMethod)
+		assert.Equal(t, "/Measure/$evaluate-measure", capturedPath)
+
+		params, err := fm.UnmarshalParameters(capturedBody)
+		assert.Nil(t, err)
+		assert.Equal(t, 3, len(params.Parameter))
+		assert.Equal(t, "measure", params.Parameter[0].Name)
+		assert.JSONEq(t, string(inline), string(params.Parameter[0].Resource))
+	})
+
 	t.Run("with CQL parameters the request is posted", func(t *testing.T) {
 		var capturedMethod string
 		var capturedBody []byte
@@ -1037,7 +1146,7 @@ func TestEvaluateMeasure(t *testing.T) {
 // executeEvaluateMeasureSplit executes the evaluate-measure command with the
 // given args and returns its stdout and stderr output alongside the error.
 func executeEvaluateMeasureSplit(args ...string) (string, string, error) {
-	defer resetFlags(evaluateMeasureCmd, "measure-url")
+	defer resetFlags(evaluateMeasureCmd, "measure-url", "force-create")
 
 	return executeCommandSplit("evaluate-measure", args...)
 }
@@ -1127,6 +1236,118 @@ func TestEvaluateMeasureMetaOutput(t *testing.T) {
 		assert.Error(t, err)
 		assert.Empty(t, stdout)
 		assert.Empty(t, stderr)
+	})
+}
+
+// newMeasureFileTestServer returns a test server that serves a capability
+// statement with the given software name and version, answers transactions
+// with 200 and $evaluate-measure requests with a MeasureReport. It records
+// each request as "METHOD path" in requests and the body of the
+// $evaluate-measure POST request in evaluateBody.
+func newMeasureFileTestServer(t *testing.T, softwareName string, version string,
+	requests *[]string, evaluateBody *[]byte) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*requests = append(*requests, r.Method+" "+r.URL.Path)
+		w.Header().Set(fhir.HeaderContentType, fhir.MediaTypeFhirJson)
+		switch r.URL.Path {
+		case "/metadata":
+			capabilityStatement := fm.CapabilityStatement{
+				Software: &fm.CapabilityStatementSoftware{Name: softwareName, Version: &version},
+			}
+			if err := json.NewEncoder(w).Encode(capabilityStatement); err != nil {
+				t.Error(err)
+			}
+		case "/":
+			_, _ = w.Write([]byte(`{"resourceType":"Bundle","type":"transaction-response"}`))
+		case "/Measure/$evaluate-measure":
+			if r.Method == http.MethodPost {
+				*evaluateBody, _ = io.ReadAll(r.Body)
+			}
+			_, _ = w.Write([]byte(`{"resourceType":"MeasureReport"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestEvaluateMeasureFile(t *testing.T) {
+	for _, version := range []string{"1.15.0-alpha.2", "1.15.0"} {
+		t.Run("Blaze "+version+" evaluates an inline measure", func(t *testing.T) {
+			var requests []string
+			var evaluateBody []byte
+			server := newMeasureFileTestServer(t, "Blaze", version, &requests, &evaluateBody)
+
+			stdout, stderr, err := executeEvaluateMeasureSplit("--server", server.URL, writeMeasureFile(t))
+
+			require.NoError(t, err)
+			assert.Equal(t, `{"resourceType":"MeasureReport"}`+"\n", stdout)
+			assert.Equal(t, "Evaluate measure with inline Measure on "+server.URL+" ...\n\n", stderr)
+			assert.Equal(t, []string{"GET /metadata", "POST /Measure/$evaluate-measure"}, requests)
+
+			params, err := fm.UnmarshalParameters(evaluateBody)
+			require.NoError(t, err)
+			assert.Equal(t, "measure", params.Parameter[0].Name)
+			measure, contained := inlineMeasureResources(t, params.Parameter[0].Resource)
+			assert.Equal(t, []string{"#library"}, measure.Library)
+			assert.Len(t, contained, 1)
+		})
+	}
+
+	t.Run("older Blaze creates the resources", func(t *testing.T) {
+		var requests []string
+		var evaluateBody []byte
+		server := newMeasureFileTestServer(t, "Blaze", "1.15.0-alpha.1", &requests, &evaluateBody)
+
+		_, stderr, err := executeEvaluateMeasureSplit("--server", server.URL, writeMeasureFile(t))
+
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "Evaluate measure with canonical URL urn:uuid:")
+		assert.Equal(t, []string{"GET /metadata", "POST /", "GET /Measure/$evaluate-measure"}, requests)
+	})
+
+	t.Run("other servers create the resources", func(t *testing.T) {
+		var requests []string
+		var evaluateBody []byte
+		server := newMeasureFileTestServer(t, "HAPI FHIR Server", "8.0.0", &requests, &evaluateBody)
+
+		_, _, err := executeEvaluateMeasureSplit("--server", server.URL, writeMeasureFile(t))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"GET /metadata", "POST /", "GET /Measure/$evaluate-measure"}, requests)
+	})
+
+	t.Run("--force-create creates the resources", func(t *testing.T) {
+		var requests []string
+		var evaluateBody []byte
+		server := newMeasureFileTestServer(t, "Blaze", "1.15.0", &requests, &evaluateBody)
+
+		_, stderr, err := executeEvaluateMeasureSplit("--server", server.URL, "--force-create", writeMeasureFile(t))
+
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "Evaluate measure with canonical URL urn:uuid:")
+		assert.Equal(t, []string{"POST /", "GET /Measure/$evaluate-measure"}, requests)
+	})
+
+	t.Run("--force-create requires a measure file", func(t *testing.T) {
+		var requests []string
+		var evaluateBody []byte
+		server := newMeasureFileTestServer(t, "Blaze", "1.15.0", &requests, &evaluateBody)
+
+		_, _, err := executeEvaluateMeasureSplit("--server", server.URL, "--force-create", "--measure-url", "foo")
+
+		require.Error(t, err)
+		assert.Equal(t, "the --force-create flag requires a measure-file argument", err.Error())
+		assert.Empty(t, requests)
+	})
+
+	t.Run("failing capability statement request", func(t *testing.T) {
+		server := newErrorTestServer(t)
+
+		_, _, err := executeEvaluateMeasureSplit("--server", server.URL, writeMeasureFile(t))
+
+		assert.Error(t, err)
 	})
 }
 
