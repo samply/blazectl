@@ -1,6 +1,6 @@
 services:
   blaze:
-    image: "samply/blaze:1.14.0@sha256:fdfc93c77458b26dbfbc2cdc2cef60e285ae3870253c6aa62b783999f15c7200"
+    image: "samply/blaze:1.15.0-alpha.2@sha256:cc326edadfb0bd76c9a4c6205f01bad598bcedad66314fa9a52603240e9a76ed"
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx2g"
       DB_BLOCK_CACHE_SIZE: "2048"

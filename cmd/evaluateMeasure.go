@@ -25,25 +25,43 @@ import (
 )
 
 var forceSync bool
+var forceCreate bool
 var rawMeasureParameters []string
 var measureParameters []fm.ParametersParameter
 var existingMeasureUrl string
 var existingMeasureId string
 
 // measureRef identifies the Measure to evaluate: either by canonical URL via
-// the type-level $evaluate-measure operation or by resource ID via the
-// instance-level one. Exactly one of the two fields is set.
+// the type-level $evaluate-measure operation, by resource ID via the
+// instance-level one or as inline Measure resource via the type-level one.
+// Exactly one of the three fields is set.
 type measureRef struct {
-	url string
-	id  string
+	url    string
+	id     string
+	inline json.RawMessage
 }
 
 // description names the referenced Measure in user-facing messages.
 func (ref measureRef) description() string {
+	if ref.inline != nil {
+		return "inline Measure"
+	}
 	if ref.id != "" {
 		return fmt.Sprintf("ID %s", ref.id)
 	}
 	return fmt.Sprintf("canonical URL %s", ref.url)
+}
+
+// inlineMeasureMinBlazeVersion is the first Blaze version supporting inline
+// Measure resources in the $evaluate-measure operation.
+const inlineMeasureMinBlazeVersion = "1.15.0-alpha.2"
+
+// supportsInlineMeasures returns true if the capability statement identifies
+// the server as a Blaze version that supports inline Measure resources in the
+// $evaluate-measure operation.
+func supportsInlineMeasures(capabilityStatement fm.CapabilityStatement) bool {
+	return isBlazeServer(capabilityStatement) &&
+		isBlazeVersionAtLeast(capabilityStatement, inlineMeasureMinBlazeVersion)
 }
 
 // validateMeasureSource ensures that exactly one way to identify the measure is
@@ -209,11 +227,14 @@ func buildMeasureParameters(overrides []parsedParameter) ([]fm.ParametersParamet
 // evaluateMeasureParameters builds the FHIR Parameters body for the
 // $evaluate-measure operation. The `measure` input parameter is only needed for
 // the type-level operation, because the instance-level one identifies the
-// Measure via the URL path. The given CQL parameters, if any, are added as a
-// nested Parameters resource under the `parameters` input parameter.
+// Measure via the URL path. It holds either the canonical URL or the inline
+// Measure resource. The given CQL parameters, if any, are added as a nested
+// Parameters resource under the `parameters` input parameter.
 func evaluateMeasureParameters(ref measureRef, parameters []fm.ParametersParameter) (fm.Parameters, error) {
 	var body fm.Parameters
-	if ref.url != "" {
+	if ref.inline != nil {
+		body.Parameter = append(body.Parameter, fm.ParametersParameter{Name: "measure", Resource: ref.inline})
+	} else if ref.url != "" {
 		body.Parameter = append(body.Parameter, fm.ParametersParameter{Name: "measure", ValueString: new(ref.url)})
 	}
 	body.Parameter = append(body.Parameter,
@@ -472,11 +493,11 @@ func handleErrorResponse(resp *http.Response) ([]byte, error) {
 
 // newEvaluateMeasureRequest builds the $evaluate-measure request. A measure
 // referenced by ID is evaluated via the instance-level operation, one
-// referenced by canonical URL via the type-level operation. If CQL parameters
-// were given, they can only be transmitted via POST with a Parameters body.
-// Otherwise, the operation is invoked via GET.
+// referenced by canonical URL or given inline via the type-level operation.
+// An inline measure or CQL parameters can only be transmitted via POST with a
+// Parameters body. Otherwise, the operation is invoked via GET.
 func newEvaluateMeasureRequest(client *fhir.Client, ref measureRef) (*http.Request, error) {
-	if len(measureParameters) > 0 {
+	if ref.inline != nil || len(measureParameters) > 0 {
 		body, err := evaluateMeasureParameters(ref, measureParameters)
 		if err != nil {
 			return nil, err
@@ -563,16 +584,33 @@ func randomUrlIfEmpty(url string) (string, error) {
 	return RandomUrl()
 }
 
+// buildMeasureAndLibrary reads the measure file and returns the Measure
+// resource with the given canonical URL, referencing its Library by
+// libraryRef, and the Library resource with the given canonical URL.
+func buildMeasureAndLibrary(measureFile string, measureUrl string, libraryRef string,
+	libraryUrl string) (*fm.Measure, *fm.Library, error) {
+	m, err := readMeasureFile(measureFile)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	measure, err := CreateMeasureResource(*m, measureUrl, libraryRef)
+	if err != nil {
+		return nil, nil, fmt.Errorf("error while reading the measure file: %v", err)
+	}
+
+	library, err := CreateLibraryResource(*m, libraryUrl)
+	if err != nil {
+		return nil, nil, err
+	}
+	return measure, library, nil
+}
+
 // buildMeasureBundle reads the measure file and returns a transaction bundle
 // that creates the Library and Measure resources. Empty canonical URLs are
 // replaced by random ones.
 func buildMeasureBundle(measureFile string, measureUrl string, libraryUrl string) (fm.Bundle, error) {
-	m, err := readMeasureFile(measureFile)
-	if err != nil {
-		return fm.Bundle{}, err
-	}
-
-	measureUrl, err = randomUrlIfEmpty(measureUrl)
+	measureUrl, err := randomUrlIfEmpty(measureUrl)
 	if err != nil {
 		return fm.Bundle{}, err
 	}
@@ -582,12 +620,7 @@ func buildMeasureBundle(measureFile string, measureUrl string, libraryUrl string
 		return fm.Bundle{}, err
 	}
 
-	measure, err := CreateMeasureResource(*m, measureUrl, libraryUrl)
-	if err != nil {
-		return fm.Bundle{}, fmt.Errorf("error while reading the measure file: %v", err)
-	}
-
-	library, err := CreateLibraryResource(*m, libraryUrl)
+	measure, library, err := buildMeasureAndLibrary(measureFile, measureUrl, libraryUrl, libraryUrl)
 	if err != nil {
 		return fm.Bundle{}, err
 	}
@@ -609,6 +642,67 @@ func buildMeasureBundle(measureFile string, measureUrl string, libraryUrl string
 			createBundleEntry("Measure", measureBytes),
 		},
 	}, nil
+}
+
+// inlineLibraryId is the ID of the Library contained in an inline Measure.
+const inlineLibraryId = "library"
+
+// buildInlineMeasure reads the measure file and returns a Measure resource
+// with a random canonical URL that contains its Library and references it by
+// its local ID, so that it can be evaluated without creating any resources.
+func buildInlineMeasure(measureFile string) (json.RawMessage, error) {
+	measureUrl, err := RandomUrl()
+	if err != nil {
+		return nil, err
+	}
+
+	libraryUrl, err := RandomUrl()
+	if err != nil {
+		return nil, err
+	}
+
+	measure, library, err := buildMeasureAndLibrary(measureFile, measureUrl, "#"+inlineLibraryId, libraryUrl)
+	if err != nil {
+		return nil, err
+	}
+	library.Id = new(inlineLibraryId)
+
+	libraryBytes, err := json.Marshal(library)
+	if err != nil {
+		return nil, err
+	}
+
+	// The Measure type has no contained field, so it is added here.
+	return json.Marshal(struct {
+		fm.OtherMeasure
+		ResourceType string            `json:"resourceType"`
+		Contained    []json.RawMessage `json:"contained"`
+	}{
+		OtherMeasure: fm.OtherMeasure(*measure),
+		ResourceType: "Measure",
+		Contained:    []json.RawMessage{libraryBytes},
+	})
+}
+
+// measureFileRef returns a reference to the Measure of the measure file. If
+// the server supports inline Measures and creation isn't forced, the Measure
+// is given inline. Otherwise, the Library and Measure resources are created on
+// the server.
+func measureFileRef(client *fhir.Client, measureFile string, forceCreate bool) (measureRef, error) {
+	if !forceCreate {
+		capabilityStatement, err := fetchCapabilityStatement(client)
+		if err != nil {
+			return measureRef{}, err
+		}
+		if supportsInlineMeasures(capabilityStatement) {
+			inline, err := buildInlineMeasure(measureFile)
+			if err != nil {
+				return measureRef{}, err
+			}
+			return measureRef{inline: inline}, nil
+		}
+	}
+	return createMeasureResources(client, measureFile)
 }
 
 // createMeasureResources reads the measure file, creates the Library and
@@ -658,8 +752,13 @@ func createMeasureResources(client *fhir.Client, measureFile string) (measureRef
 var evaluateMeasureCmd = &cobra.Command{
 	Use:   "evaluate-measure [measure-file]",
 	Short: "Evaluates a Measure",
-	Long: `Given a measure in YAML form, creates the required FHIR resources,
-evaluates that measure and returns the measure report.
+	Long: `Given a measure in YAML form, evaluates that measure and returns the
+measure report.
+
+On Blaze v1.15.0-alpha.2 or later, the Measure is sent inline together with its
+Library, so that no resources are created. On other servers, the Library and
+Measure resources are created first. Use --force-create to create them on Blaze
+as well.
 
 Instead of a measure file, an existing Measure on the server can be referenced
 by its canonical URL with --measure-url or by its resource ID with
@@ -683,6 +782,9 @@ See: https://blaze-server.org/cql-queries/blazectl.html`,
 			return err
 		}
 		if len(args) == 0 {
+			if forceCreate {
+				return errors.New("the --force-create flag requires a measure-file argument")
+			}
 			return nil
 		}
 		return validateMeasureFile(args[0])
@@ -707,7 +809,7 @@ See: https://blaze-server.org/cql-queries/blazectl.html`,
 
 		ref := measureRef{url: existingMeasureUrl, id: existingMeasureId}
 		if len(args) > 0 {
-			ref, err = createMeasureResources(client, args[0])
+			ref, err = measureFileRef(client, args[0], forceCreate)
 			if err != nil {
 				return err
 			}
@@ -730,6 +832,9 @@ func init() {
 
 	evaluateMeasureCmd.Flags().StringVar(&server, "server", "", "the base URL of the server to use")
 	evaluateMeasureCmd.Flags().BoolVarP(&forceSync, "force-sync", "", false, "force synchronous responses")
+	evaluateMeasureCmd.Flags().BoolVarP(&forceCreate, "force-create", "", false,
+		"force creating the Library and Measure resources of the measure file, "+
+			"even if the server supports inline Measures")
 	evaluateMeasureCmd.Flags().StringVar(&existingMeasureUrl, "measure-url", "",
 		"the canonical URL of an existing Measure to evaluate instead of a measure file")
 	evaluateMeasureCmd.Flags().StringVar(&existingMeasureId, "measure-id", "",

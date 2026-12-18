@@ -134,6 +134,44 @@ func TestIsBlazeVersionOlderThan(t *testing.T) {
 	})
 }
 
+func TestIsBlazeVersionAtLeast(t *testing.T) {
+	t.Run("without software", func(t *testing.T) {
+		assert.False(t, isBlazeVersionAtLeast(fm.CapabilityStatement{}, "1.15.0-alpha.2"))
+	})
+
+	t.Run("without version", func(t *testing.T) {
+		capabilityStatement := fm.CapabilityStatement{
+			Software: &fm.CapabilityStatementSoftware{Name: "Blaze"},
+		}
+
+		assert.False(t, isBlazeVersionAtLeast(capabilityStatement, "1.15.0-alpha.2"))
+	})
+
+	t.Run("older version", func(t *testing.T) {
+		assert.False(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("1.14.1"), "1.15.0-alpha.2"))
+	})
+
+	t.Run("older pre-release version", func(t *testing.T) {
+		assert.False(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("1.15.0-alpha.1"), "1.15.0-alpha.2"))
+	})
+
+	t.Run("same version", func(t *testing.T) {
+		assert.True(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("1.15.0-alpha.2"), "1.15.0-alpha.2"))
+	})
+
+	t.Run("release of the pre-release version", func(t *testing.T) {
+		assert.True(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("1.15.0"), "1.15.0-alpha.2"))
+	})
+
+	t.Run("newer version", func(t *testing.T) {
+		assert.True(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("1.16.3"), "1.15.0-alpha.2"))
+	})
+
+	t.Run("invalid version", func(t *testing.T) {
+		assert.False(t, isBlazeVersionAtLeast(capabilityStatementWithVersion("unknown"), "1.15.0-alpha.2"))
+	})
+}
+
 // executeDiskPerf executes the disk-perf command with the given args and
 // returns the combined output alongside the error.
 func executeDiskPerf(args ...string) (string, error) {

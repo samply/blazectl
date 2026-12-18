@@ -8,18 +8,26 @@ BASE="http://localhost:8080/fhir"
 NAME="$1"
 EXPECTED_COUNT="$2"
 
-REPORT=$(evaluate_measure ".github/scripts/cql/$NAME.yml")
-check_population_count "measure file" "$REPORT" "$EXPECTED_COUNT"
-
-STRATIFIER_DATA=$(echo "$REPORT" | jq -r '.group[0].stratifier[0].stratum[] | [.value.text, .population[0].count] | @csv' | sort)
 EXPECTED_STRATIFIER_DATA=$(cat ".github/scripts/cql/$NAME.csv")
 
-if [ "$STRATIFIER_DATA" = "$EXPECTED_STRATIFIER_DATA" ]; then
-  echo "✅ stratifier data equals the expected stratifier data"
-else
-  echo "🆘 stratifier data differs"
-  echo "$STRATIFIER_DATA"
-  exit 1
-fi
+# Checks that the stratifier data of the given MeasureReport matches the
+# expected stratifier data.
+check_stratifier_data() {
+  local desc="$1"
+  local report="$2"
+  local stratifier_data
+  stratifier_data=$(echo "$report" | jq -r '.group[0].stratifier[0].stratum[] | [.value.text, .population[0].count] | @csv' | sort)
+  if [ "$stratifier_data" = "$EXPECTED_STRATIFIER_DATA" ]; then
+    echo "✅ $desc: stratifier data equals the expected stratifier data"
+  else
+    echo "🆘 $desc: stratifier data differs"
+    echo "$stratifier_data"
+    exit 1
+  fi
+}
 
-evaluate_existing_measure "$REPORT" "$EXPECTED_COUNT"
+evaluate_measure_file ".github/scripts/cql/$NAME.yml" "$EXPECTED_COUNT"
+check_stratifier_data "measure file" "$REPORT"
+check_stratifier_data "measure file with --force-create" "$FORCE_CREATE_REPORT"
+
+evaluate_existing_measure "$FORCE_CREATE_REPORT" "$EXPECTED_COUNT"
