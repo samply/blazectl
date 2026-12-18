@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.0
+
+### Enhancements
+
+* Use Inline Measures in Evaluate Measure ([#306](https://github.com/samply/blazectl/issues/306))
+* Derive Comparable Versions for Untagged Builds ([#308](https://github.com/samply/blazectl/issues/308))
+
+The full changelog can be found [here](https://github.com/samply/blazectl/milestone/16?closed=1).
+
 ## v1.8.0
 
 ### Enhancements
