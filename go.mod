@@ -11,7 +11,7 @@ require (
 	github.com/vbauerster/mpb/v8 v8.17.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/term v0.49.0
-	gonum.org/v1/gonum v0.17.0
+	gonum.org/v1/gonum v0.18.0
 )
 
 require (
